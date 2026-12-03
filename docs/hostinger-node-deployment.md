@@ -63,6 +63,7 @@ minutes, every request has hard limits:
 | Row-lock wait | 10 s | MySQL's own lock-wait error instead of 50 s |
 | S3 upload/delete | 5 s connect, 60 s request, 1 retry, 90 s total | `502` to the admin |
 | Idle socket | 60 s without traffic | the socket is closed |
+| Per visitor address | 300 page/API requests a minute, 16 in progress at once | `429` with `Retry-After`, and a `rate_limited` log line (counts only, never the address) at most every 10 s. Scripts, styles, images and video are not counted; sign-in, MFA and forms keep their stricter limits |
 | Requests in progress at once | 100 | further requests get an immediate `503` ("server is busy") and a `request_shed` log line at most every 10 s, instead of queueing behind stuck ones |
 
 Reads run without a transaction, so a page render never holds a connection while it waits. Server-side page reads share one
@@ -79,6 +80,9 @@ Every response carries an `X-Request-Id` header. `REQUEST_LOG` sets how much the
 requests over 2 s, deadline hits, aborted requests and 5xx), `all` (every request, for a short investigation), or `off`. Each
 line gives `id`, `route`, `status`, `ms`, `db_wait_ms`, `db_query_ms`, `db_queries`, `external_ms`, the number of `active`
 requests and the database `pool` (`active`/`waiting`/`limit`). Paths only; query strings are never logged.
+
+`GET /health/process` answers without touching the database: `pid`, uptime, open connections, `active_requests` and the
+database `db_pool`. The same `pid` on every call means one app process is answering.
 
 To see what counts against the **Max Processes** limit (threads count too), from SSH: `ps -u "$USER" -L -o pid,lwp,etime,args`
 lists every process and thread. One healthy app is one `node … backend/dist/server.js` with about a dozen threads; several

@@ -7,6 +7,7 @@ import {createServer} from 'node:http';
 import express from 'express';
 import {MySQLDatabase,DB_LIMITS,poolStats} from '../src/database';
 import {requestGuard,activeRequests} from '../src/diagnostics';
+import {visitorLimits} from '../src/rate-limit';
 import {setup,HEADERS} from './helpers';
 
 /** A stand-in for a mysql2 promise pool: `size` connections, a FIFO queue, and per-statement behaviour. */
@@ -133,4 +134,22 @@ test('server-side public reads share one database read for a few seconds, and an
   assert.equal(login.status,200);
   assert.equal((await env.readPublic('/public/settings') as Record<string,unknown>).phone,'+91 00000 00000','a successful change clears the cache');
  }finally{await env.close()}
+});
+
+test('per-visitor limits: too many requests a minute or at once get 429; static files are never counted',async()=>{
+ const app=express();app.use(visitorLimits({perMinute:5,inFlight:2}));
+ let release!:()=>void;const gate=new Promise<void>(r=>{release=r});
+ app.get('/slow',async(_req,res)=>{await gate;res.json({ok:true})});
+ app.get('/page',(_req,res)=>{res.json({ok:true})});
+ app.get('/_next/static/app.js',(_req,res)=>{res.type('js').send('')});
+ const server=createServer(app).listen(0);const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+ try{
+  const held=[fetch(base+'/slow'),fetch(base+'/slow')];await new Promise(r=>setTimeout(r,100));
+  const third=await fetch(base+'/slow');assert.equal(third.status,429,'a third request at once is refused');assert.ok(third.headers.get('retry-after'));
+  release();assert.deepEqual((await Promise.all(held)).map(r=>r.status),[200,200]);
+  // 2 counted so far this minute (the refused one is not): 3 more pass, the next is refused
+  const statuses=[];for(let i=0;i<4;i++)statuses.push((await fetch(base+'/page')).status);
+  assert.deepEqual(statuses,[200,200,200,429]);
+  for(let i=0;i<20;i++)assert.equal((await fetch(base+'/_next/static/app.js')).status,200,'static files are not limited');
+ }finally{server.closeAllConnections();server.close()}
 });

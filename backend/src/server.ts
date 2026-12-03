@@ -5,7 +5,8 @@ import next from 'next';
 import {configFrom,ConfigError} from './config';
 import {loadEnvFiles,defaultEnvFiles} from './env';
 import {MySQLDatabase,poolStats} from './database';
-import {requestGuard} from './diagnostics';
+import {requestGuard,activeRequests} from './diagnostics';
+import {visitorLimits} from './rate-limit';
 import {createAPI} from './api';
 import {SERVER_DATA_KEY} from './public-data';
 
@@ -28,6 +29,9 @@ async function main(){
  app.use(requestGuard({deadlineMs:30000,longDeadlineMs:150000,longPaths:['/api/admin/media/upload'],maxActive:100,pool:poolStats}));
  // One reverse proxy (Hostinger) sits in front: trust its forwarding headers so req.ip and HTTPS detection are correct.
  app.set('trust proxy',config.trustProxy);
+ // Per visitor (needs the proxy setting above for the real address): at most 300 page or API requests a minute and 16 in
+ // progress at once; more get an immediate 429. Static files are not counted. Forms and sign-in keep their stricter limits.
+ app.use(visitorLimits({perMinute:300,inFlight:16}));
  // HSTS is set here, when the server starts, so it is present whenever the public address is https, even if the frontend build
  // could not see that address (Next.js fixes its own headers at build time).
  if(config.production&&config.origin.startsWith('https://'))app.use((_req,res,nextFn)=>{res.setHeader('Strict-Transport-Security','max-age=31536000');nextFn()});
@@ -35,7 +39,7 @@ async function main(){
  // One origin: the browser keeps /api paths and the session cookie scope.
  app.use('/api',api.app);app.get('/health',(req,res,nextFn)=>api.app(req,res,nextFn));
  // Process facts only (no database, no secrets): lets you confirm a single healthy process without touching data.
- app.get('/health/process',(_req,res)=>{res.set('Cache-Control','no-store');res.json({status:'ok',pid:process.pid,uptime_seconds:Math.round(process.uptime()),node:process.version,environment:process.env.NODE_ENV,open_connections:openConnections})});
+ app.get('/health/process',(_req,res)=>{res.set('Cache-Control','no-store');res.json({status:'ok',pid:process.pid,uptime_seconds:Math.round(process.uptime()),node:process.version,environment:process.env.NODE_ENV,open_connections:openConnections,active_requests:activeRequests(),db_pool:poolStats()})});
  let nextApp:ReturnType<typeof next>|undefined;
  if(apiOnly)app.use(api.app);
  else {
