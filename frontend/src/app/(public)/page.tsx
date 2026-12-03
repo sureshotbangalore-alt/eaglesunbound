@@ -51,17 +51,6 @@ export default async function Home() {
       <ActivityShowcase activities={activities}/>
       <Link href="/activities" className="text-link" data-reveal>Discover the activity library <ArrowUpRight size={18}/></Link>
     </section>),
-  academy: (<section className="chapter night academy-home">
-      <div className="chapter-head" data-reveal="rule"><span className="label">Shooting Academy</span><span className="label">Arcade range challenge</span></div>
-      <div className="academy-teaser">
-        <MotionFilm name="academy-intro" seconds={8} label="Animated scope sweeping a firing range and scoring three bullseyes"/>
-        <div>
-          <SplitLines text={'Steady hands.\nSharp eyes.'} className="display-xl"/>
-          <p className="lead" data-reveal>Thirty seconds, three difficulty levels and a scope that never lies. Take on Eagle Eye Range and see if you earn the top rank.</p>
-          <Link href="/shooting-academy" className="button button-red" data-reveal>Enter the range <ArrowUpRight size={17}/></Link>
-        </div>
-      </div>
-    </section>),
   testimonials: (<section className="chapter paper voices">
       <div className="chapter-head" data-reveal="rule"><span className="label">Visitor voices</span><Link className="label" href="/feedback">All feedback ↗</Link></div>
       {testimonials.length > 0

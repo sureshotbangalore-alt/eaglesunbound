@@ -21,7 +21,6 @@ const scenes = {
   'brand-reveal': {seconds: 6, poster: 4.6, bg: '#f5f3ed'},
   'bootcamp-route': {seconds: 8, poster: 7.0, bg: '#111619'},
   'activity-lines': {seconds: 8, poster: 6.0, bg: '#111619'},
-  'academy-intro': {seconds: 8, poster: 6.6, bg: '#0c1411'},
   'eagle-flight': {seconds: 6, poster: 4.4, bg: '#0c1411'},
   'activity-animation': {seconds: 12, poster: 6.9, bg: '#0c1411'},
 };
@@ -96,48 +95,6 @@ const scenes={
     const sway=x=>(Math.sin(2*Math.PI*(x/330-t/4))*7+Math.sin(2*Math.PI*(x/330+t/8))*3)*Math.sin(Math.PI*(x+158)/316);
     const yAt=x=>-60+16+70*(1-Math.pow((x/158),2))*.55+sway(x);let dd='';for(let k=0;k<=40;k++){const x=-158+316*k/40;dd+=(k?'L':'M')+x+','+yAt(x)}rope.setAttribute('d',dd);
     planks.forEach((p,i)=>{const x=-135+270*i/12,y=yAt(x);p.setAttribute('x1',x);p.setAttribute('x2',x);p.setAttribute('y1',y-6);p.setAttribute('y2',y+6)})}
-},
-'academy-intro'(){
-  // Dusk firing range: a scope sweeps in, locks on three targets in turn, scores, then the title reveals.
-  const T=8,GOLD='#c2a46e';
-  const defs=el('defs');
-  defs.innerHTML='<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c1411"/><stop offset=".55" stop-color="#2c3a2c"/><stop offset="1" stop-color="#b98450"/></linearGradient>'+
-    '<radialGradient id="vig" cx=".5" cy=".5" r=".75"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".75"/></radialGradient>'+
-    '<mask id="lens"><rect width="1280" height="720" fill="#fff"/><circle id="hole" cx="640" cy="360" r="210" fill="#000"/></mask>';
-  el('rect',{x:0,y:0,width:W,height:H,fill:'url(#sky)'});
-  el('path',{fill:'#18221c',d:'M0,470 C160,420 260,450 380,430 S600,380 760,420 S1020,370 1280,410 L1280,720 L0,720Z'});
-  el('rect',{x:0,y:470,width:W,height:250,fill:'#2e3427'});
-  for(let i=-5;i<=5;i++)el('line',{x1:640+i*60,y1:470,x2:640+i*260,y2:720,stroke:CREAM,'stroke-opacity':.08,'stroke-width':1.5});
-  const targets=[[330,430,46],[700,400,36],[1010,445,52]].map(([x,y,r])=>{const g=el('g',{transform:'translate('+x+' '+y+')'});
-    el('line',{x1:0,y1:r,x2:0,y2:r+60,stroke:'#2a2a22','stroke-width':4},g);
-    [[1,CREAM],[.8,INK],[.62,CREAM],[.45,RED],[.28,CREAM],[.14,RED]].forEach(([k,c])=>el('circle',{r:r*k,fill:c},g));
-    const ring=el('circle',{r:r,fill:'none',stroke:'#ffd36b','stroke-width':4,opacity:0},g);
-    const pts=el('text',{x:0,y:-r-18,'text-anchor':'middle','font-size':34,fill:'#ffd36b',opacity:0},g);pts.textContent='+10';return {g,x,y,r,ring,pts}});
-  const dark=el('rect',{x:0,y:0,width:W,height:H,fill:'#050806',mask:'url(#lens)'});
-  const scope=el('g');el('circle',{r:210,fill:'none',stroke:INK,'stroke-width':10},scope);el('circle',{r:210,fill:'none',stroke:GOLD,'stroke-width':2,'stroke-opacity':.7},scope);
-  el('path',{d:'M-210,0H-24M24,0H210M0,-210V-24M0,24V210',stroke:INK,'stroke-width':3},scope);
-  for(let i=-4;i<=4;i++)if(i)el('line',{x1:i*22,y1:-6,x2:i*22,y2:6,stroke:INK,'stroke-width':2},scope);
-  el('circle',{r:3,fill:RED},scope);const lock=el('circle',{r:30,fill:'none',stroke:RED,'stroke-width':3,opacity:0},scope);
-  const hole=document.getElementById('hole');
-  el('rect',{x:0,y:0,width:W,height:H,fill:'url(#vig)'});
-  const title=el('g',{opacity:0});const t1=el('text',{x:640,y:330,'text-anchor':'middle','font-size':120,'letter-spacing':6,fill:CREAM},title);t1.textContent='SHOOTING ACADEMY';
-  const t2=el('text',{x:640,y:395,'text-anchor':'middle','font-size':30,'letter-spacing':12,fill:GOLD},title);t2.textContent='STEADY HANDS · SHARP EYES';
-  const bar=el('rect',{x:640,y:420,width:0,height:4,fill:RED},title);
-  const way=[[120,250],[targets[0].x,targets[0].y],[targets[1].x,targets[1].y],[targets[2].x,targets[2].y],[640,360]];
-  const times=[0,1.3,2.6,3.9,5.3];
-  return t=>{
-    let k=times.length-2;for(let i=0;i<times.length-1;i++)if(t<times[i+1]){k=i;break}
-    const f=easeInOut(prog(t,times[k]+.25,times[k+1]));const x=way[k][0]+(way[k+1][0]-way[k][0])*f,y=way[k][1]+(way[k+1][1]-way[k][1])*f;
-    const zoom=1-.06*Math.sin(Math.PI*prog(t,0,1));scope.setAttribute('transform','translate('+x+' '+y+') scale('+zoom+')');hole.setAttribute('cx',x);hole.setAttribute('cy',y);
-    const open=1-easeInOut(prog(t,5.4,6.2));dark.setAttribute('opacity',open);scope.setAttribute('opacity',open);hole.setAttribute('r',210+700*(1-open));
-    targets.forEach((tg,i)=>{const hit=times[i+1];const h=prog(t,hit,hit+.6);
-      tg.ring.setAttribute('opacity',h>0&&h<1?1-h:0);tg.ring.setAttribute('r',tg.r*(1+h*.9));
-      tg.pts.setAttribute('opacity',h>0?Math.max(0,1-prog(t,hit+.5,hit+1.1)):0);tg.pts.setAttribute('transform','translate(0 '+(-30*easeOut(h))+')');
-      tg.g.setAttribute('transform','translate('+tg.x+' '+tg.y+') scale(1,'+(h>0?Math.max(.08,1-easeInOut(prog(t,hit+.15,hit+.45))*.92):1)+')')});
-    const near=targets.some((tg,i)=>Math.abs(t-(times[i+1]-.15))<.3);lock.setAttribute('opacity',near?1:0);lock.setAttribute('r',near?30-10*Math.sin(t*20):30);
-    const tp=easeOut(prog(t,6,7));title.setAttribute('opacity',tp*(1-prog(t,7.6,8)));title.setAttribute('transform','translate(0 '+(16*(1-tp))+')');
-    const bp=easeInOut(prog(t,6.3,7.2));bar.setAttribute('width',360*bp);bar.setAttribute('x',640-180*bp);
-    svg.setAttribute('opacity',prog(t,0,.4)*(1-prog(t,7.6,8)));}
 },
 'eagle-flight'(){
   // A stylised eagle glides over layered ridgelines, drawing an expedition route behind it. No text: it sits behind page headings.

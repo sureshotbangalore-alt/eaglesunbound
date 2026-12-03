@@ -62,6 +62,7 @@ const nextConfig: NextConfig = {
       {source:'/about-us',destination:'/about',statusCode:301},
       {source:'/day-package',destination:'/what-we-offer',statusCode:301},
       // Browsers ask for /favicon.ico regardless of the icon metadata; without this it reaches /[section] (a server render + DB read).
+      {source:'/shooting-academy',destination:'/activities',statusCode:301},
       {source:'/favicon.ico',destination:'/assets/eagles-unbound-logo.png',statusCode:301},
     ];
   },
