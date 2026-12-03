@@ -25,6 +25,9 @@
     "db:apply-media": "npm run db:apply-media --workspace backend --",
     "db:tidy-activities": "npm run db:tidy-activities --workspace backend --"
   },
+  "overrides": {
+    "cross-spawn": "7.1.2"
+  },
   "devDependencies": {
     "tsx": "4.23.15",
     "typescript": "5.9.3"
