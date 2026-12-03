@@ -2,7 +2,11 @@ import {createCipheriv,createDecipheriv,createHmac,randomBytes,timingSafeEqual,c
 import * as argon2 from 'argon2';
 import {fail} from './validation';
 export const sha256=(value:string)=>createHash('sha256').update(value).digest('hex');
-export const passwordHash=(password:string)=>argon2.hash(password,{type:argon2.argon2id,memoryCost:65536,timeCost:3,parallelism:4});
+// parallelism 1: each lane of an argon2 hash runs on its own thread, and threads count against the host's process limit.
+// Hashes made earlier with parallelism 4 still verify, and are upgraded at the next successful sign-in (see requests.ts).
+const HASH={type:argon2.argon2id,memoryCost:65536,timeCost:3,parallelism:1} as const;
+export const passwordHash=(password:string)=>argon2.hash(password,HASH);
+export const passwordNeedsRehash=(hash:string)=>{try{return argon2.needsRehash(hash,HASH)}catch{return false}};
 export async function passwordVerify(hash:string,password:string){try{return await argon2.verify(hash,password)}catch{return false}}
 const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 export function base32(data:Buffer){let bits=0,n=0,out='';for(const x of data){n=(n<<8)|x;bits+=8;while(bits>=5){out+=alphabet[(n>>>(bits-5))&31];bits-=5}}if(bits)out+=alphabet[(n<<(5-bits))&31];return out}

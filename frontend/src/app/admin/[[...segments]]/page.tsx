@@ -18,9 +18,13 @@ import { blank, nav, recordModules, requestModules, type Row, type User } from '
 
 // Container for the administration workspace: owns the data, saving and selection state; the panels in
 // components/admin only render and call back.
+// The signed-in user, kept while the admin stays open: moving between admin pages remounts this component, and asking
+// /admin/me again on every move only adds requests. Cleared on sign-out and whenever the API answers 401.
+let knownUser:User|null|undefined;
 export default function AdminPage({params}:{params:Promise<{segments?:string[]}>}) {
   const {segments}=use(params);const module=segments?.[0]||'dashboard';const router=useRouter();
-  const [user,setUser]=useState<User|null|undefined>(undefined);
+  const [user,setUserState]=useState<User|null|undefined>(knownUser);
+  const setUser=useCallback((next:User|null)=>{knownUser=next;setUserState(next);},[]);
   const [data,setData]=useState<unknown>(null);const [error,setError]=useState('');const [message,setMessage]=useState('');const [loading,setLoading]=useState(false);const [busy,setBusy]=useState(false);
   const [editing,setEditing]=useState<Partial<ContentRecord>|null>(null);
   const [query,setQuery]=useState('');const [status,setStatus]=useState('');const [selected,setSelected]=useState<Row|null>(null);
@@ -36,9 +40,9 @@ export default function AdminPage({params}:{params:Promise<{segments?:string[]}>
       const path=module==='dashboard'?'/admin/overview':module==='pages'?'/admin/content':['settings','media','seo','faqs','feedback'].includes(module)?'/admin/'+module:'/admin/records/'+module;
       const result=await api(path,{signal});if(signal?.aborted)return;setData(result);
       if(module==='settings'){const [dates,review]=await Promise.all([api<BlockedDate[]>('/admin/blocked-dates',{signal}),api<Record<string,unknown>>('/admin/master-review',{signal})]);if(signal?.aborted)return;setBlocked(dates);setMasterReview(review);}
-    }catch(e){if(!signal?.aborted)setError((e as Error).message);}finally{if(!signal?.aborted)setLoading(false);}
-  },[module]);
-  useEffect(()=>{const controller=new AbortController();api<User>('/admin/me',{signal:controller.signal}).then(setUser).catch(()=>{if(!controller.signal.aborted)setUser(null);});return ()=>controller.abort();},[]);
+    }catch(e){if(signal?.aborted)return;if((e as {status?:number}).status===401){setUser(null);return;}setError((e as Error).message);}finally{if(!signal?.aborted)setLoading(false);}
+  },[module,setUser]);
+  useEffect(()=>{if(knownUser)return;const controller=new AbortController();api<User>('/admin/me',{signal:controller.signal}).then(setUser).catch(()=>{if(!controller.signal.aborted)setUser(null);});return ()=>controller.abort();},[setUser]);
   useEffect(()=>{if(user?.role==='staff_viewer'){if(module!=='requests')router.replace('/admin/requests');return;}if(!user)return;setData(null);setMessage('');setEditing(null);setSelected(null);setFaq(null);setQuery('');setStatus('');if(module==='login'||module==='requests'){router.replace('/admin/dashboard');return;}const controller=new AbortController();void load(controller.signal);return ()=>controller.abort();},[user,module,load,router]);
   async function mutate(path:string,method:string,payload:unknown,success='Saved. Changes are live on the website.') {
     setBusy(true);setMessage('');setError('');

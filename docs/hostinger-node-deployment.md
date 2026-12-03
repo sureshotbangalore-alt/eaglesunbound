@@ -63,8 +63,16 @@ minutes, every request has hard limits:
 | Row-lock wait | 10 s | MySQL's own lock-wait error instead of 50 s |
 | S3 upload/delete | 5 s connect, 60 s request, 1 retry, 90 s total | `502` to the admin |
 | Idle socket | 60 s without traffic | the socket is closed |
+| Requests in progress at once | 100 | further requests get an immediate `503` ("server is busy") and a `request_shed` log line at most every 10 s, instead of queueing behind stuck ones |
 
-Reads run without a transaction, so a page render never holds a connection while it waits. Links do not prefetch pages
+Reads run without a transaction, so a page render never holds a connection while it waits. Server-side page reads share one
+database answer per path for 5 s; any successful change through the API clears it at once. Password hashes use one thread
+(argon2id, parallelism 1); older hashes are upgraded at the next sign-in.
+
+An uncaught exception is logged as `uncaught_exception` with its type and the file and line where it happened (never its
+message); the app finishes in-flight requests and exits once, and Hostinger starts it again. A rejected promise that nothing
+handled is logged as `unhandled_rejection` and the app keeps serving. A startup failure never exits (no restart loop).
+There are no child processes, workers, cluster mode or PM2. Links do not prefetch pages
 (`frontend/src/components/link.tsx`): each prefetch would be a full server render.
 
 Every response carries an `X-Request-Id` header. `REQUEST_LOG` sets how much the runtime log shows: `slow` (default: only

@@ -13,6 +13,8 @@ const root=resolve(__dirname,'../..');
 // Listen on every interface so Hostinger's reverse proxy can reach the app.
 const HOST='0.0.0.0';
 const safeCode=(error:any)=>typeof error?.code==='string'&&/^[A-Z0-9_]+$/.test(error.code)?error.code:undefined;
+// Where a crash came from: the error's class and the first stack frame in our own code (file:line), never its message.
+const origin=(error:any)=>({type:typeof error?.name==='string'?error.name.slice(0,40):typeof error,at:String(error?.stack||'').split('\n').map(line=>/(?:backend|frontend)[\\/][^\s()]+:\d+/.exec(line)?.[0]).find(Boolean)?.replace(/\\/g,'/')});
 
 async function main(){
  // Real environment variables win; .env files only fill gaps and can never change the database chosen by the environment (see env.ts).
@@ -22,7 +24,7 @@ async function main(){
  const api=await createAPI(db,config);const app=express();app.disable('x-powered-by');
  // First middleware: correlation ID, duration/status/DB-wait logging, and a hard deadline. No request waits longer than 30 s
  // for a response to start (uploads: 150 s); after that it gets a 503 instead of holding a connection at the proxy.
- app.use(requestGuard({deadlineMs:30000,longDeadlineMs:150000,longPaths:['/api/admin/media/upload'],pool:poolStats}));
+ app.use(requestGuard({deadlineMs:30000,longDeadlineMs:150000,longPaths:['/api/admin/media/upload'],maxActive:100,pool:poolStats}));
  // One reverse proxy (Hostinger) sits in front: trust its forwarding headers so req.ip and HTTPS detection are correct.
  app.set('trust proxy',config.trustProxy);
  // HSTS is set here, when the server starts, so it is present whenever the public address is https, even if the frontend build
@@ -52,8 +54,11 @@ async function main(){
  const shutdown=()=>{if(closing)return;closing=true;console.info(JSON.stringify({event:'shutdown_started'}));const timer=setTimeout(()=>{server.closeAllConnections();process.exit(1)},15000).unref();server.close(async()=>{try{await nextApp?.close();await db.close();clearTimeout(timer);process.exit(0)}catch{process.exit(1)}});server.closeIdleConnections()};
  process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
  // Log the kind of failure only; never the message, which could contain request or connection details.
- process.on('unhandledRejection',reason=>console.error(JSON.stringify({event:'unhandled_rejection',code:safeCode(reason)})));
- process.on('uncaughtException',error=>{console.error(JSON.stringify({event:'uncaught_exception',code:safeCode(error)}));shutdown()});
+ // A stray rejected promise is logged and the app keeps serving; an uncaught exception leaves state unknown, so the app finishes
+ // in-flight requests and exits once (the host starts it again). Startup failures never exit (see the bottom of this file), so
+ // there is no restart loop.
+ process.on('unhandledRejection',reason=>console.error(JSON.stringify({event:'unhandled_rejection',code:safeCode(reason),...origin(reason)})));
+ process.on('uncaughtException',error=>{console.error(JSON.stringify({event:'uncaught_exception',code:safeCode(error),...origin(error)}));shutdown()});
  server.on('error',()=>{console.error(JSON.stringify({event:'listen_failed'}));void db.close().finally(()=>process.exit(1))});
 }
 main().catch(error=>{

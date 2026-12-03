@@ -96,3 +96,41 @@ test('load: 300 admin and public requests, 30 at a time, all complete, none left
   console.info(JSON.stringify({event:'load_test',requests:300,elapsed_ms:elapsed,login_attempts:bad.length}));
  }finally{server.closeAllConnections();server.close();await env.close()}
 });
+
+test('load shedding: past maxActive in-flight requests, new ones get an immediate 503 instead of queueing',async()=>{
+ const app=express();app.use(requestGuard({deadlineMs:5000,longDeadlineMs:5000,longPaths:[],maxActive:2}));
+ let release!:()=>void;const gate=new Promise<void>(r=>{release=r});
+ app.get('/slow',async(_req,res)=>{await gate;res.json({ok:true})});
+ const server=createServer(app).listen(0);const base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+ try{
+  const held=[fetch(base+'/slow'),fetch(base+'/slow')];
+  while(activeRequests()<2)await new Promise(r=>setTimeout(r,5));
+  const started=Date.now();const extra=await fetch(base+'/slow');
+  assert.equal(extra.status,503);assert.equal(extra.headers.get('retry-after'),'5');assert.ok(Date.now()-started<1000);
+  release();assert.deepEqual((await Promise.all(held)).map(r=>r.status),[200,200]);
+  await new Promise(r=>setTimeout(r,50));assert.equal(activeRequests(),0);
+ }finally{server.closeAllConnections();server.close()}
+});
+
+test('password hashes use one thread; older multi-thread hashes are flagged for upgrade at sign-in',async()=>{
+ const argon2=await import('argon2');const {passwordHash,passwordNeedsRehash,passwordVerify}=await import('../src/crypto');
+ const current=await passwordHash('correct horse');assert.match(current,/,p=1\$/);assert.equal(passwordNeedsRehash(current),false);
+ const older=await argon2.hash('correct horse',{type:argon2.argon2id,memoryCost:65536,timeCost:3,parallelism:4});
+ assert.equal(passwordNeedsRehash(older),true);assert.equal(await passwordVerify(older,'correct horse'),true);
+});
+
+test('server-side public reads share one database read for a few seconds, and any saved change clears it',async()=>{
+ const env=await setup();
+ try{
+  const {one,update}=await import('../src/database');
+  const first=await env.readPublic('/public/settings') as Record<string,unknown>;
+  first.phone='changed by a page';  // a caller changing its copy must not affect the next caller
+  assert.notEqual((await env.readPublic('/public/settings') as Record<string,unknown>).phone,'changed by a page');
+  const row=(await one(env.db,'site_settings','`key`=?',['contact']))!;
+  await update(env.db,'site_settings',row.id,{value:{...row.value,phone:'+91 00000 00000'}});
+  assert.notEqual((await env.readPublic('/public/settings') as Record<string,unknown>).phone,'+91 00000 00000','still the cached answer');
+  const login=await fetch(env.base+'/admin/login',{method:'POST',headers:{...HEADERS,'Content-Type':'application/json'},body:JSON.stringify({email:'admin@example.com',password:(await import('./fixtures.json')).default.password})});
+  assert.equal(login.status,200);
+  assert.equal((await env.readPublic('/public/settings') as Record<string,unknown>).phone,'+91 00000 00000','a successful change clears the cache');
+ }finally{await env.close()}
+});

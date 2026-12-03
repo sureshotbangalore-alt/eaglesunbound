@@ -46,8 +46,16 @@ const routeOf=(req:Request)=>req.originalUrl.split('?')[0].slice(0,120);
  * request can stay open for minutes waiting on something internal. A response that is already streaming is left to the socket
  * inactivity timeout (server.timeout), so slow downloads of large media files are not cut off.
  */
-export function requestGuard(options:{deadlineMs:number;longDeadlineMs:number;longPaths:string[];pool?:()=>Record<string,number>}){
+export function requestGuard(options:{deadlineMs:number;longDeadlineMs:number;longPaths:string[];maxActive?:number;pool?:()=>Record<string,number>}){
+ let shed=0,shedLogged=0;
  return (req:Request,res:Response,next:NextFunction)=>{
+  // Load shedding: with too many requests already in progress, answer 503 at once instead of queueing more work behind them.
+  // Queued requests are what made the host start extra app instances; a fast 503 keeps the app at one process.
+  if(options.maxActive&&active>=options.maxActive){
+   shed++;const now=Date.now();
+   if(now-shedLogged>10000){console.error(JSON.stringify({event:'request_shed',count:shed,active,pool:options.pool?.()}));shed=0;shedLogged=now}
+   res.status(503).set({'Retry-After':'5','Cache-Control':'no-store'}).json({detail:'The server is busy. Please try again in a few seconds.'});return;
+  }
   const stats:RequestStats={id:safeId(req.get('x-request-id')),dbWaitMs:0,dbQueryMs:0,dbQueries:0,externalMs:0,awaiting:''};
   res.setHeader('X-Request-Id',stats.id);
   const started=performance.now();active++;

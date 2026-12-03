@@ -56,7 +56,7 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = body.detail;
-    throw new Error(typeof detail === 'string' ? detail : Array.isArray(detail) ? detail.map((e: {loc: string[]; msg: string}) => `${e.loc.slice(1).join(' ')}: ${e.msg}`).join('. ') : 'Unable to complete the request. Please try again.');
+    throw Object.assign(new Error(typeof detail === 'string' ? detail : Array.isArray(detail) ? detail.map((e: {loc: string[]; msg: string}) => `${e.loc.slice(1).join(' ')}: ${e.msg}`).join('. ') : 'Unable to complete the request. Please try again.'), { status: response.status });
   }
   return body;
 }

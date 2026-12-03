@@ -4,7 +4,7 @@ import {rows,one,insert,update,remove,audit,tables,type Row} from './database';
 import {type createRouter,response,admin,pick,omit,cookies,userOut,endSessions} from './core';
 import {requestFilter} from './content';
 import {fail} from './validation';
-import {sha256,passwordHash,passwordVerify,verifyFactor} from './crypto';
+import {sha256,passwordHash,passwordVerify,passwordNeedsRehash,verifyFactor} from './crypto';
 type API=ReturnType<typeof createRouter>;
 export async function registerRequests({route,limiter}:API){
  const dummy=await passwordHash(randomBytes(32).toString('base64url'));
@@ -37,6 +37,7 @@ export async function registerRequests({route,limiter}:API){
   const user=await one(db,'admin_users','email=?',[data.email.toLowerCase()]);const valid=await passwordVerify(user?.password_hash||dummy,data.password);if(!user||!valid||!user.active)fail(401,'Invalid email or password');
   const mfa=await one(db,'site_settings','`key`=?',['mfa:'+user.id],true);
   if(mfa?.value.enabled){const updated=verifyFactor(mfa.value,data.code,config.mfaKey);if(!updated)fail(401,'Enter a valid authenticator or unused recovery code.');await update(db,'site_settings',mfa.id,{value:updated})}
+  if(passwordNeedsRehash(user.password_hash))await update(db,'admin_users',user.id,{password_hash:await passwordHash(data.password)});
   const prior=await one(db,'admin_sessions','token_hash=?',[sha256(cookies(req).eu_session||'')]);if(prior)await remove(db,'admin_sessions',prior.id);
   const token=randomBytes(48).toString('base64url');await insert(db,'admin_sessions',{token_hash:sha256(token),user_id:user.id,expires_at:new Date(Date.now()+config.sessionHours*3600000).toISOString().replace('T',' ').replace('Z','')});await audit(db,user,'Signed in');
   return response(pick(user,['email','role']),200,{'Set-Cookie':`eu_session=${token}; HttpOnly; Max-Age=${config.sessionHours*3600}; Path=/; SameSite=lax${config.cookieSecure?'; Secure':''}`});
