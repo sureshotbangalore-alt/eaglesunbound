@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/link';
 import { Coffee, Utensils, Sun, Moon, ArrowUpRight } from 'lucide-react';
 import type { ContentRecord } from '@/lib/api';
 import { SplitLines } from './split-text';

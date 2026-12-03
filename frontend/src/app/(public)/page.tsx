@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import Link from 'next/link';
+import Link from '@/components/link';
 import Image from 'next/image';
 import { ArrowDown, ArrowUpRight, MapPin } from 'lucide-react';
 import { serverAPI, type HomeContent, type ContentRecord } from '@/lib/api';

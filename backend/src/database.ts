@@ -3,16 +3,63 @@ import mysql,{type Pool,type PoolConnection} from 'mysql2/promise';
 import schema from './schema.json';
 import type {Config} from './config';
 import {assertSafeDatabaseTarget} from './env';
+import {awaiting,note,withTimeout} from './diagnostics';
 export type Row=Record<string,any>;
 export interface Database {query(sql:string,values?:unknown[]):Promise<Row[]>;execute(sql:string,values?:unknown[]):Promise<void>;transaction<T>(work:(db:Database)=>Promise<T>):Promise<T>;close():Promise<void>;readonly locking:boolean}
+// Hard limits, so a request can never wait on the database indefinitely:
+// - at most POOL_SIZE connections; at most QUEUE_LIMIT callers waiting for one, each for at most ACQUIRE_TIMEOUT_MS;
+// - every statement is cut off after QUERY_TIMEOUT_MS (the connection is then destroyed, never reused);
+// - InnoDB row-lock waits give up after LOCK_WAIT_SECONDS instead of the server default of 50 s.
+export const DB_LIMITS={POOL_SIZE:5,QUEUE_LIMIT:50,ACQUIRE_TIMEOUT_MS:10000,QUERY_TIMEOUT_MS:15000,LOCK_WAIT_SECONDS:10};
+const poolState={active:0,waiting:0};
+/** Connections currently checked out, callers waiting for one, and the pool size (for diagnostics). */
+export const poolStats=()=>({active:poolState.active,waiting:poolState.waiting,limit:DB_LIMITS.POOL_SIZE});
+type Lease={connection:PoolConnection;broken:boolean};
 export class MySQLDatabase implements Database {
  readonly locking=true;
- constructor(private pool:Pool,private connection?:PoolConnection){}
- static create(config:Config){assertSafeDatabaseTarget(config);return new MySQLDatabase(mysql.createPool({...config.db,connectionLimit:5,maxIdle:3,idleTimeout:60000,waitForConnections:true,queueLimit:100,timezone:'Z',dateStrings:true,multipleStatements:false,connectTimeout:10000,enableKeepAlive:true}));}
- async query(sql:string,values:unknown[]=[]){const [rows]=await (this.connection||this.pool).execute(sql,values as any[]);return rows as Row[]}
- async execute(sql:string,values:unknown[]=[]){await (this.connection||this.pool).execute(sql,values as any[])}
- async transaction<T>(work:(db:Database)=>Promise<T>):Promise<T>{if(this.connection)return work(this);const c=await this.pool.getConnection();try{await c.beginTransaction();const result=await work(new MySQLDatabase(this.pool,c));await c.commit();return result}catch(error){await c.rollback();throw error}finally{c.release()}}
- async close(){if(!this.connection)await this.pool.end()}
+ constructor(private pool:Pool,private lease?:Lease){}
+ static create(config:Config){
+  assertSafeDatabaseTarget(config);
+  const pool=mysql.createPool({...config.db,connectionLimit:DB_LIMITS.POOL_SIZE,maxIdle:DB_LIMITS.POOL_SIZE,idleTimeout:60000,waitForConnections:true,queueLimit:DB_LIMITS.QUEUE_LIMIT,timezone:'Z',dateStrings:true,multipleStatements:false,connectTimeout:10000,enableKeepAlive:true,keepAliveInitialDelay:10000});
+  // Runs before the new connection is handed out (commands on one connection run in order).
+  pool.on('connection',(c:any)=>c.query(`SET SESSION innodb_lock_wait_timeout=${DB_LIMITS.LOCK_WAIT_SECONDS}`,()=>{}));
+  return new MySQLDatabase(pool);
+ }
+ /** Checks a connection out of the pool, waiting at most ACQUIRE_TIMEOUT_MS. A connection that arrives later is released at once. */
+ private async acquire():Promise<Lease>{
+  const started=performance.now();poolState.waiting++;
+  try{
+   const connection=await awaiting('db:acquire',()=>withTimeout(this.pool.getConnection(),DB_LIMITS.ACQUIRE_TIMEOUT_MS,'DB_ACQUIRE_TIMEOUT',undefined,late=>late.release()));
+   poolState.active++;return {connection,broken:false};
+  }finally{poolState.waiting--;note('db_wait',performance.now()-started)}
+ }
+ /** Returns the connection to the pool exactly once; a connection that timed out or failed is destroyed instead of reused. */
+ private static release(lease:Lease){poolState.active--;if(lease.broken)lease.connection.destroy();lease.connection.release()}
+ private static async run(lease:Lease,sql:string,values:unknown[],plain=false){
+  const started=performance.now();
+  try{return await awaiting('db:query',()=>withTimeout(plain?lease.connection.query(sql):lease.connection.execute(sql,values as any[]),DB_LIMITS.QUERY_TIMEOUT_MS,'DB_QUERY_TIMEOUT',()=>{lease.broken=true}))}
+  catch(error:any){if(error?.fatal)lease.broken=true;throw error}
+  finally{note('db_query',performance.now()-started)}
+ }
+ private async withConnection<T>(work:(lease:Lease)=>Promise<T>):Promise<T>{
+  if(this.lease)return work(this.lease);
+  const lease=await this.acquire();try{return await work(lease)}finally{MySQLDatabase.release(lease)}
+ }
+ async query(sql:string,values:unknown[]=[]){return this.withConnection(async lease=>(await MySQLDatabase.run(lease,sql,values))[0] as Row[])}
+ async execute(sql:string,values:unknown[]=[]){await this.withConnection(lease=>MySQLDatabase.run(lease,sql,values))}
+ async transaction<T>(work:(db:Database)=>Promise<T>):Promise<T>{
+  if(this.lease)return work(this);
+  return this.withConnection(async lease=>{
+   await MySQLDatabase.run(lease,'START TRANSACTION',[],true);
+   try{const result=await work(new MySQLDatabase(this.pool,lease));await MySQLDatabase.run(lease,'COMMIT',[],true);return result}
+   catch(error){
+    // If the rollback itself fails or times out, the connection is destroyed (never returned with an open transaction).
+    if(!lease.broken)await MySQLDatabase.run(lease,'ROLLBACK',[],true).catch(()=>{lease.broken=true});
+    throw error;
+   }
+  });
+ }
+ async close(){if(!this.lease)await this.pool.end()}
 }
 export const tables=schema as Record<string,{columns:{name:string;type:string;nullable:boolean}[];primary:string[]}>;
 export function table(name:string){if(!tables[name])throw Error('Unknown internal table');return '`'+name+'`'}

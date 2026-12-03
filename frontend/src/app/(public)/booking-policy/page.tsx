@@ -1,5 +1,5 @@
 import { approvedPolicy } from '@/components/approved-policy';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { PageHero } from '@/components/page-hero';
 import { pageMetadata } from '@/lib/seo';
 export async function generateMetadata(){return pageMetadata('/booking-policy','Booking & Cancellation Policy','How booking requests, confirmations, changes and cancellations work at Eagles Unbound, Bengaluru.');}

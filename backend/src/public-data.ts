@@ -26,7 +26,8 @@ export async function publicModule(db:Database,module:string){
 /** Reads one public path ("/public/home", "/public/programmes", ...) exactly as the API would answer it (same JSON). */
 export async function readPublic(db:Database,path:string):Promise<unknown>{
  const name=/^\/public\/([a-z0-9-]+)$/.exec(path)?.[1];if(!name)fail(404);
- const body=await db.transaction(async tx=>name==='home'?homeContent(tx):name==='settings'?contactSettings(tx):name==='page-updates'?pageUpdates(tx):publicModule(tx,name));
+ // Plain reads (no transaction): a page render makes several of these at once, and none should hold a connection while it waits.
+ const body=await (name==='home'?homeContent(db):name==='settings'?contactSettings(db):name==='page-updates'?pageUpdates(db):publicModule(db,name));
  return JSON.parse(JSON.stringify(body));  // same shape the browser gets from res.json (dates become strings)
 }
 

@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { CalendarDays, ChevronDown, Lock, LogOut, Mail, RefreshCw, Search } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Brand } from './brand';
@@ -25,14 +25,15 @@ export function StaffDashboard({ email, onSignOut }: { email: string; onSignOut:
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true); setError('');
     try {
-      const [b, e] = await Promise.all([api<Booking[]>('/admin/staff/bookings'), api<Enquiry[]>('/admin/staff/enquiries')]);
+      const [b, e] = await Promise.all([api<Booking[]>('/admin/staff/bookings', { signal }), api<Enquiry[]>('/admin/staff/enquiries', { signal })]);
+      if (signal?.aborted) return;
       setBookings(b); setEnquiries(e);
-    } catch (err) { setError((err as Error).message); } finally { setLoading(false); }
+    } catch (err) { if (!signal?.aborted) setError((err as Error).message); } finally { if (!signal?.aborted) setLoading(false); }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load]);
   useEffect(() => { setStatus(''); setOpen(null); }, [tab]);
 
   const list = useMemo(() => {

@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { browserAPIURL, type ContentRecord } from '@/lib/api';
 import { HomeSectionsEditor } from '@/components/home-sections-editor';
 import { Field, recordNoun, requestStatuses, type Mutate, type Row } from './shared';

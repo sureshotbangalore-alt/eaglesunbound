@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import { Compass, Users, Flag, ArrowUpRight } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { SplitLines } from './split-text';
 import { img, imageLabel, type Picture } from '@/lib/imagery';
 

@@ -10,8 +10,6 @@ export const nav = [['dashboard', 'Dashboard', LayoutDashboard], ['pages', 'Webs
 export const adminOnly = ['dashboard', 'bookings', 'enquiries', 'settings', 'users', 'feedback'];
 export const recordModules = ['programmes', 'activities', 'clients', 'gallery', 'packages'];
 export const requestModules = ['bookings', 'enquiries'];
-// Where each role lands after signing in. Staff viewers only ever see the read-only requests view.
-export const home = (role: string) => role === 'staff_viewer' ? '/admin/requests' : '/admin/dashboard';
 export const blank: Partial<ContentRecord> = { name: '', slug: '', description: '', image: '', display_order: 0, published: false, details: {} };
 export const requestStatuses = (module: string) => module === 'bookings' ? ['Pending', 'Contacted', 'Confirmed', 'Cancelled', 'Completed'] : ['New', 'Contacted', 'Resolved'];
 export const recordNoun = (module: string) => module === 'activities' ? 'activity' : module === 'gallery' ? 'album' : module === 'clients' ? 'client' : module === 'packages' ? 'package' : 'programme';

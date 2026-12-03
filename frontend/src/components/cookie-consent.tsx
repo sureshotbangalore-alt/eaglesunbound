@@ -1,6 +1,6 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { ShieldCheck, X } from 'lucide-react';
 import { CONSENT_DAYS, CONSENT_KEY, CONSENT_VERSION, essentialOnly, readConsent, type ConsentRecord, type Preferences } from '@/lib/consent';
 

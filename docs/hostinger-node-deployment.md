@@ -50,6 +50,32 @@ The `code` (and the `db_check_failed` line in the runtime log, which holds only 
 | `DB_TLS_FAILED` | The TLS handshake failed | set `DB_SSL=false` for a database that does not offer TLS, or provide `DB_SSL_CA` |
 | `DB_QUERY_FAILED` | Any other database error | the `error_code` in the log line |
 
+## Request limits and slow-request log
+
+The app runs as one Node.js process (Hostinger starts it; no PM2, cluster or workers). So that no request can stay open for
+minutes, every request has hard limits:
+
+| Limit | Value | What happens |
+|---|---|---|
+| Response must start within | 30 s (media upload: 150 s) | `503` with a `request_id`, and a `request_deadline` log line naming what it was waiting on (`db:acquire`, `db:query`, `external:s3_put`, …) |
+| Database connections | 5, at most 50 callers waiting | a caller waiting more than 10 s gets `DB_ACQUIRE_TIMEOUT` |
+| One SQL statement | 15 s | `DB_QUERY_TIMEOUT`; that connection is destroyed, never reused |
+| Row-lock wait | 10 s | MySQL's own lock-wait error instead of 50 s |
+| S3 upload/delete | 5 s connect, 60 s request, 1 retry, 90 s total | `502` to the admin |
+| Idle socket | 60 s without traffic | the socket is closed |
+
+Reads run without a transaction, so a page render never holds a connection while it waits. Links do not prefetch pages
+(`frontend/src/components/link.tsx`): each prefetch would be a full server render.
+
+Every response carries an `X-Request-Id` header. `REQUEST_LOG` sets how much the runtime log shows: `slow` (default: only
+requests over 2 s, deadline hits, aborted requests and 5xx), `all` (every request, for a short investigation), or `off`. Each
+line gives `id`, `route`, `status`, `ms`, `db_wait_ms`, `db_query_ms`, `db_queries`, `external_ms`, the number of `active`
+requests and the database `pool` (`active`/`waiting`/`limit`). Paths only; query strings are never logged.
+
+To see what counts against the **Max Processes** limit (threads count too), from SSH: `ps -u "$USER" -L -o pid,lwp,etime,args`
+lists every process and thread. One healthy app is one `node … backend/dist/server.js` with about a dozen threads; several
+`node` processes mean the platform started extra instances, usually because earlier ones were stuck.
+
 ## Read-only mode (`ALLOW_DB_WRITES=false`)
 
 With writes off, the public pages, `/health` and every read work. Everything that would change data is refused with HTTP 503 and the message "The website is in read-only mode": booking and enquiry forms, administrator **sign-in** (it records a session), CMS saves, uploads and exports. It is enforced twice: the API rejects every non-read request up front, and the database layer refuses any statement that is not a SELECT, even if some route forgot. Nothing is changed, so the site can be inspected safely.

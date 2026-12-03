@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/link';
 import { ArrowDown, ArrowUpRight } from 'lucide-react';
 import { pageMetadata } from '@/lib/seo';
 import { RangeGame } from '@/components/range-game';

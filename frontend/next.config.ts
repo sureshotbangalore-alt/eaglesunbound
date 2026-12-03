@@ -61,6 +61,8 @@ const nextConfig: NextConfig = {
       {source:'/contact-us',destination:'/contact',statusCode:301},
       {source:'/about-us',destination:'/about',statusCode:301},
       {source:'/day-package',destination:'/what-we-offer',statusCode:301},
+      // Browsers ask for /favicon.ico regardless of the icon metadata; without this it reaches /[section] (a server render + DB read).
+      {source:'/favicon.ico',destination:'/assets/eagles-unbound-logo.png',statusCode:301},
     ];
   },
   // No on-the-fly image resizing: it times out on the shared host (503). Photos have pre-built widths instead.

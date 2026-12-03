@@ -4,7 +4,8 @@ import express from 'express';
 import next from 'next';
 import {configFrom,ConfigError} from './config';
 import {loadEnvFiles,defaultEnvFiles} from './env';
-import {MySQLDatabase} from './database';
+import {MySQLDatabase,poolStats} from './database';
+import {requestGuard} from './diagnostics';
 import {createAPI} from './api';
 import {SERVER_DATA_KEY} from './public-data';
 
@@ -19,6 +20,9 @@ async function main(){
  const dev=process.argv.includes('--dev');(process.env as Record<string,string>).NODE_ENV=dev?'development':'production';
  const config=configFrom(process.env);const db=MySQLDatabase.create(config);
  const api=await createAPI(db,config);const app=express();app.disable('x-powered-by');
+ // First middleware: correlation ID, duration/status/DB-wait logging, and a hard deadline. No request waits longer than 30 s
+ // for a response to start (uploads: 150 s); after that it gets a 503 instead of holding a connection at the proxy.
+ app.use(requestGuard({deadlineMs:30000,longDeadlineMs:150000,longPaths:['/api/admin/media/upload'],pool:poolStats}));
  // One reverse proxy (Hostinger) sits in front: trust its forwarding headers so req.ip and HTTPS detection are correct.
  app.set('trust proxy',config.trustProxy);
  // HSTS is set here, when the server starts, so it is present whenever the public address is https, even if the frontend build
@@ -33,9 +37,13 @@ async function main(){
   // Server-side rendering reads public data directly in this process (no HTTP call to ourselves; see frontend/src/lib/api.ts).
   (globalThis as Record<symbol,unknown>)[SERVER_DATA_KEY]=api.readPublic;
   nextApp=next({dev,dir:resolve(root,'frontend'),hostname:'0.0.0.0',port:config.port,webpack:dev});
-  await nextApp.prepare();const handler=nextApp.getRequestHandler();app.use((req,res)=>handler(req,res));
+  await nextApp.prepare();const handler=nextApp.getRequestHandler();
+  // A rejected page render must still end the response, never leave it open.
+  app.use((req,res)=>{handler(req,res).catch(error=>{console.error(JSON.stringify({event:'page_render_failed',code:safeCode(error)}));if(!res.headersSent)res.status(500).end();else if(!res.writableEnded)res.destroy()})});
  }
  const server=createServer(app);server.requestTimeout=120000;server.headersTimeout=65000;
+ // A socket with no traffic in either direction for 60 s is closed, so a stalled client or response cannot stay open for minutes.
+ server.timeout=60000;
  server.listen(config.port,HOST,()=>{
   console.info(`Server listening on ${HOST}:${config.port}`);
   console.info(JSON.stringify({event:'server_ready',host:HOST,port:config.port,mode:apiOnly?'api':'combined',database_writes:config.writesAllowed?'enabled':'disabled (read-only)'}));

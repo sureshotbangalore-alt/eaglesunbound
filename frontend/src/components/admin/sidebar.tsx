@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { Brand } from '@/components/brand';
 import { adminOnly, nav, type User } from './shared';
 

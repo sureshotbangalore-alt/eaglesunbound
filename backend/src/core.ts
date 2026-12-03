@@ -54,16 +54,22 @@ export function createRouter(db:Database,config:Config){
  router.use(express.json({limit:128*1024,strict:false}));
  type Handler=(ctx:Context)=>Promise<Reply>;
  function route(method:'get'|'post'|'put'|'patch'|'delete',path:string,handler:Handler){router[method](path,async(req,res)=>{
-  const result=await db.transaction(async tx=>{
+  const work=async(tx:Database)=>{
    const user=path.startsWith('/admin')&&path!=='/admin/login'?await currentUser(tx,req):undefined;
    return handler({req,db:tx,user,config,body:name=>validate(name,req.body)});
-  });
+  };
+  // Reads run statement by statement, each borrowing a pooled connection only for that statement. Only changes run in a
+  // transaction, which holds one connection until it commits or rolls back.
+  const result=method==='get'?await work(db):await db.transaction(work);
+  // The request deadline (diagnostics.ts) may already have answered 503: never send a second response.
+  if(res.headersSent)return;
   if(result.headers)res.set(result.headers);res.status(result.status||200);if(result.plain)res.send(result.body);else res.json(result.body);
  });}
  return {router,route,limiter,db};
 }
 export function errors(error:any,_req:Request,res:Response,next:NextFunction){
- if(res.headersSent)return next(error);
+ // Already answered (for example by the request deadline): nothing more can be sent, so do not let Express reset the socket.
+ if(res.headersSent)return res.writableEnded?undefined:next(error);
  if(error instanceof HttpError)return error.plain?res.status(error.status).type('text').send(error.detail):res.status(error.status).json({detail:error.detail});
  if(error?.code==='ER_DUP_ENTRY'||error?.code?.startsWith('SQLITE_CONSTRAINT')||[1451,1452].includes(error?.errno))return res.status(409).json({detail:'This slug or record already exists, or is still in use.'});
  if(error?.type==='entity.too.large')return res.status(413).type('text').send('Request too large');

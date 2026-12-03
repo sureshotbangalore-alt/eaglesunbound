@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, Compass, Flag, Footprints, Users, ArrowUpRight } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { useMotionPaused } from '@/lib/motion-preference';
 
 export function FieldAtmosphere() {

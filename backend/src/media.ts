@@ -2,18 +2,32 @@ import multer from 'multer';
 import {randomBytes} from 'node:crypto';
 import {S3Client,PutObjectCommand,DeleteObjectCommand} from '@aws-sdk/client-s3';
 import {type Response} from 'express';
-import {type createRouter,response} from './core';
+import {type createRouter,response,currentUser} from './core';
 import {one,rows,insert,remove,audit} from './database';
-import {fail} from './validation';
+import {fail,HttpError} from './validation';
 import type {Config} from './config';
+import {awaiting,note} from './diagnostics';
 export interface Storage {put(key:string,body:Buffer,mime:string):Promise<void>;delete(key:string):Promise<void>}
-export function objectStorage(config:Config):Storage{const options=config.s3;const client=new S3Client({endpoint:options.endpoint,region:options.region,credentials:{accessKeyId:options.accessKeyId,secretAccessKey:options.secretAccessKey}});return {async put(key,body,mime){await client.send(new PutObjectCommand({Bucket:options.bucket,Key:key,Body:body,ContentType:mime,CacheControl:'public, max-age=31536000, immutable'}))},async delete(key){await client.send(new DeleteObjectCommand({Bucket:options.bucket,Key:key}))}}}
+// One storage client per process (its connections are reused), with hard time limits: 5 s to connect, 60 s per request,
+// at most one retry, and every call aborted after 90 s even if the SDK is still retrying.
+let shared:Storage|undefined;
+export function objectStorage(config:Config):Storage{
+ if(shared)return shared;
+ const options=config.s3;const client=new S3Client({endpoint:options.endpoint,region:options.region,credentials:{accessKeyId:options.accessKeyId,secretAccessKey:options.secretAccessKey},maxAttempts:2,requestHandler:{connectionTimeout:5000,requestTimeout:60000}});
+ const send=(label:string,command:PutObjectCommand|DeleteObjectCommand)=>awaiting(label,async()=>{const started=performance.now();try{await client.send(command as any,{abortSignal:AbortSignal.timeout(90000)})}finally{note('external',performance.now()-started)}});
+ return shared={async put(key,body,mime){await send('external:s3_put',new PutObjectCommand({Bucket:options.bucket,Key:key,Body:body,ContentType:mime,CacheControl:'public, max-age=31536000, immutable'}))},async delete(key){await send('external:s3_delete',new DeleteObjectCommand({Bucket:options.bucket,Key:key}))}};
+}
 const parseUpload=multer({storage:multer.memoryStorage(),limits:{fileSize:25*1024*1024,files:1,fields:20,parts:22,fieldSize:128*1024}}).single('file');
-export function registerMedia({route}:ReturnType<typeof createRouter>,storage?:Storage){
+export function registerMedia({route,router,db}:ReturnType<typeof createRouter>,storage?:Storage){
+ // The upload body (up to 25 MB, possibly over a slow connection) is read BEFORE the route opens its database transaction, so
+ // no pooled connection is held while bytes arrive. The session is checked first, so anonymous uploads are never buffered.
+ router.post('/admin/media/upload',async(req,_res,next)=>{
+  try{await currentUser(db,req)}catch(error){return next(error)}
+  parseUpload(req,{} as Response,error=>{if(!error)return next();if(error instanceof multer.MulterError&&error.code==='LIMIT_FILE_SIZE')return next(new HttpError(413,'Maximum upload size is 25 MB'));next(new HttpError(422,'Invalid multipart upload'))});
+ });
  route('get','/admin/media',async({db})=>response(await rows(db,'media_assets','',[],'ORDER BY created_at DESC')));
  route('post','/admin/media',async({db,user,body})=>{const data=body('MediaInput');if(data.mime_type==='video/youtube'){let host='';try{host=new URL(data.url).hostname}catch{}if(!['www.youtube.com','youtube.com','youtu.be'].includes(host))fail(422,'Use a YouTube URL')}const row=await insert(db,'media_assets',data);await audit(db,user!,'Added external media');return response(row,201)});
  route('post','/admin/media/upload',async({db,user,req,config})=>{
-  await new Promise<void>((resolve,reject)=>parseUpload(req,{} as Response,error=>{if(error instanceof multer.MulterError){if(error.code==='LIMIT_FILE_SIZE')reject(Object.assign(new Error(),{status:413,detail:'Maximum upload size is 25 MB'}));else reject(Object.assign(new Error(),{status:422,detail:'Invalid multipart upload'}))}else error?reject(error):resolve()})).catch(error=>fail(error.status||422,error.detail||'Invalid multipart upload'));
   if(!req.file)fail(422,[{type:'missing',loc:['body','file'],msg:'Field required',input:null}]);
   const s3=config.s3;if(![s3.bucket,s3.accessKeyId,s3.secretAccessKey,s3.publicUrl].every(Boolean))fail(503,'Configure S3 storage and a public media URL before uploading. External HTTPS media links can be added now.');
   const allowed:Record<string,[string,Buffer|null]>={'image/jpeg':['.jpg',Buffer.from([255,216,255])],'image/png':['.png',Buffer.from([137,80,78,71,13,10,26,10])],'image/webp':['.webp',Buffer.from('RIFF')],'video/mp4':['.mp4',null],'video/webm':['.webm',Buffer.from([26,69,223,163])]};

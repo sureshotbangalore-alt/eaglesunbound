@@ -45,8 +45,11 @@ export async function serverAPI<T>(path: string): Promise<T> {
 export const browserAPIURL = (path: string) => (process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/$/, '') + path;
 
 export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+  // Every admin call gives up after 30 s (the server answers 503 by then anyway), and is cancelled with the caller's signal.
+  const timeout = AbortSignal.timeout(30000);
   const response = await fetch(browserAPIURL(path), {
     ...init,
+    signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
     headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'EaglesAdmin', ...init.headers },
     credentials: 'include',
   });

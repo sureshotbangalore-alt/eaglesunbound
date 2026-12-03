@@ -1,5 +1,5 @@
 import { approvedPolicy } from '@/components/approved-policy';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { PageHero } from '@/components/page-hero';
 import { CookieSettingsButton } from '@/components/cookie-consent';
 import { pageMetadata } from '@/lib/seo';

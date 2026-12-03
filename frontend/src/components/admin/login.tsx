@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { api } from '@/lib/api';
 import { Brand } from '@/components/brand';
 import type { User } from './shared';

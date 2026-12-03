@@ -1,6 +1,6 @@
 'use client';
 import { use, useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { useRouter } from 'next/navigation';
 import { AdminSecurity } from '@/components/admin-security';
 import { StaffDashboard } from '@/components/staff-dashboard';
@@ -14,7 +14,7 @@ import { DashboardPanel, HomepagePanel, RecordsPanel, RequestsPanel } from '@/co
 import { FaqPanel, MasterReviewPanel, MediaPanel, SeoPanel, SettingsPanel, type BlockedDate } from '@/components/admin/site-panels';
 import { FaqModal, RecordEditorModal, RequestDetailModal } from '@/components/admin/editor-modals';
 import { FeedbackPanel } from '@/components/admin/feedback-panel';
-import { blank, home, nav, recordModules, requestModules, type Row, type User } from '@/components/admin/shared';
+import { blank, nav, recordModules, requestModules, type Row, type User } from '@/components/admin/shared';
 
 // Container for the administration workspace: owns the data, saving and selection state; the panels in
 // components/admin only render and call back.
@@ -28,17 +28,18 @@ export default function AdminPage({params}:{params:Promise<{segments?:string[]}>
   const [seo,setSeo]=useState<SEORecord>({page:'/',title:'',description:'',canonical:'',og_title:'',og_description:'',image:'',image_alt:'',noindex:false});
   const [masterReview,setMasterReview]=useState<Record<string,unknown>>({});
   const [blocked,setBlocked]=useState<BlockedDate[]>([]);
-  const load=useCallback(async()=>{
+  // signal: cancels the requests when the page changes or unmounts, so a stale load never overwrites the current page.
+  const load=useCallback(async(signal?:AbortSignal)=>{
     setLoading(true);setError('');
     try{
       if(module==='login'||module==='users')return;
       const path=module==='dashboard'?'/admin/overview':module==='pages'?'/admin/content':['settings','media','seo','faqs','feedback'].includes(module)?'/admin/'+module:'/admin/records/'+module;
-      setData(await api(path));
-      if(module==='settings'){setBlocked(await api('/admin/blocked-dates'));setMasterReview(await api('/admin/master-review'));}
-    }catch(e){setError((e as Error).message);}finally{setLoading(false);}
+      const result=await api(path,{signal});if(signal?.aborted)return;setData(result);
+      if(module==='settings'){const [dates,review]=await Promise.all([api<BlockedDate[]>('/admin/blocked-dates',{signal}),api<Record<string,unknown>>('/admin/master-review',{signal})]);if(signal?.aborted)return;setBlocked(dates);setMasterReview(review);}
+    }catch(e){if(!signal?.aborted)setError((e as Error).message);}finally{if(!signal?.aborted)setLoading(false);}
   },[module]);
-  useEffect(()=>{api<User>('/admin/me').then(setUser).catch(()=>setUser(null));},[]);
-  useEffect(()=>{if(user?.role==='staff_viewer'){if(module!=='requests')router.replace('/admin/requests');return;}if(user){setData(null);setMessage('');setEditing(null);setSelected(null);setFaq(null);setQuery('');setStatus('');if(module==='login'||module==='requests')router.replace('/admin/dashboard');else void load();}},[user,module,load,router]);
+  useEffect(()=>{const controller=new AbortController();api<User>('/admin/me',{signal:controller.signal}).then(setUser).catch(()=>{if(!controller.signal.aborted)setUser(null);});return ()=>controller.abort();},[]);
+  useEffect(()=>{if(user?.role==='staff_viewer'){if(module!=='requests')router.replace('/admin/requests');return;}if(!user)return;setData(null);setMessage('');setEditing(null);setSelected(null);setFaq(null);setQuery('');setStatus('');if(module==='login'||module==='requests'){router.replace('/admin/dashboard');return;}const controller=new AbortController();void load(controller.signal);return ()=>controller.abort();},[user,module,load,router]);
   async function mutate(path:string,method:string,payload:unknown,success='Saved. Changes are live on the website.') {
     setBusy(true);setMessage('');setError('');
     try{await api(path,{method,body:payload===undefined?undefined:JSON.stringify(payload)});await load();setMessage(success);return true;}catch(e){setError((e as Error).message);return false;}finally{setBusy(false);}
@@ -56,7 +57,7 @@ export default function AdminPage({params}:{params:Promise<{segments?:string[]}>
   }
   const signOut=async()=>{await api('/admin/logout',{method:'POST'});setUser(null);router.replace('/admin/login');};
   if(user===undefined)return <main id="main" className="admin-loading">Loading your workspace…</main>;
-  if(!user)return <Login onLogin={u=>{setUser(u);router.replace(home(u.role));}}/>;
+  if(!user)return <Login onLogin={setUser}/>;
   if(user.role==='staff_viewer')return <StaffDashboard email={user.email} onSignOut={signOut}/>;
   const title=nav.find(n=>n[0]===module)?.[1]||'Page not found';
   const rows=Array.isArray(data)?data as Row[]:[];

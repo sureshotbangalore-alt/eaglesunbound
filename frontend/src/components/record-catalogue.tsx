@@ -1,6 +1,6 @@
 'use client';
 import { useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/components/link';
 import Image from 'next/image';
 import { programmeImage, activityImage, imageLabel } from '@/lib/imagery';
 import type { ContentRecord } from '@/lib/api';

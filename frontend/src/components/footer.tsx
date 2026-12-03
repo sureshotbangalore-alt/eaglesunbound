@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/link';
 import { ClosingFilm } from './closing-film';
 import { CookieSettingsButton } from './cookie-consent';
 import { ArrowUpRight, Phone } from 'lucide-react';

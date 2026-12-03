@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/components/link';
 import { Volume2, VolumeX, X } from 'lucide-react';
 import { useMotionPaused } from '@/lib/motion-preference';
 import { explosion, fireAt, impact, popupText, type Weapon } from '@/lib/battle-fx';

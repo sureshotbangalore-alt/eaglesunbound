@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/components/link';
 import { Compass, MapPin, ArrowUpRight } from 'lucide-react';
 /** Compact orientation strip across public chapters, with useful onward navigation. */
 export function PageWorld({path}:{path:string}) {
